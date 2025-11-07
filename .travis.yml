@@ -1,0 +1,51 @@
+sudo: required
+dist: focal
+env:
+  global:
+  - SHA=$(git rev-parse HEAD)
+    - CLOUDSDK_CORE_DISABLE_PROMPTS=1
+services:
+  - docker
+before_install:
+  - curl https://sdk.cloud.google.com | bash > /dev/null;
+  - source $HOME/google-cloud-sdk/path.bash.inc
+  - gcloud components update kubectl
+  - echo $GCLOUD_SERVICE_KEY | base64 --decode -i > ${HOME}/gcloud-service-key.json
+  - gcloud auth activate-service-account --key-file=${HOME}/gcloud-service-key.json
+  - gcloud config set project $GCLOUD_PROJECT
+  - gcloud config set compute/zone $GCLOUD_COMPUTE_ZONE
+  - gcloud container clusters get-credentials $GCLOUD_CLUSTER_NAME
+  - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+  - docker build -t $DOCKER_USERNAME/multi-client:latest -t $DOCKER_USERNAME/multi-client:$TRAVIS_COMMIT -f ./client/Dockerfile.dev ./client
+  - docker build -t $DOCKER_USERNAME/multi-server:latest -t $DOCKER_USERNAME/multi-server:$TRAVIS_COMMIT -f ./server/Dockerfile.dev ./server
+  - docker build -t $DOCKER_USERNAME/multi-worker:latest -t $DOCKER_USERNAME/multi-worker:$TRAVIS_COMMIT -f ./worker/Dockerfile.dev ./worker
+  - docker build -t $DOCKER_USERNAME/multi-nginx:latest -t $DOCKER_USERNAME/multi-nginx:$TRAVIS_COMMIT -f ./nginx/Dockerfile.dev ./nginx
+  - docker build -t $DOCKER_USERNAME/multi-postgres:latest -t $DOCKER_USERNAME/multi-postgres:$TRAVIS_COMMIT -f ./postgres/Dockerfile.dev ./postgres
+  - docker push $DOCKER_USERNAME/multi-client:latest
+
+script:
+  - docker push $DOCKER_USERNAME/multi-server:latest
+  - docker push $DOCKER_USERNAME/multi-worker:latest
+  - docker push $DOCKER_USERNAME/multi-nginx:latest
+  - docker push $DOCKER_USERNAME/multi-postgres:latest
+  - docker push $DOCKER_USERNAME/multi-client:$TRAVIS_COMMIT
+  - docker push $DOCKER_USERNAME/multi-server:$TRAVIS_COMMIT
+  - docker push $DOCKER_USERNAME/multi-worker:$TRAVIS_COMMIT
+  - docker push $DOCKER_USERNAME/multi-nginx:$TRAVIS_COMMIT
+  - docker push $DOCKER_USERNAME/multi-postgres:$TRAVIS_COMMIT
+  - kubectl apply -f k8s/database-persistent-volume-claim.yaml
+  - kubectl apply -f k8s/postgres-deploymet.yaml
+  - kubectl apply -f k8s/postgres-service.yaml
+  - kubectl apply -f k8s/worker-deployment.yaml
+  - kubectl apply -f k8s/worker-service.yaml
+  - kubectl apply -f k8s/server-deployment.yaml
+  - kubectl apply -f k8s/server-service.yaml
+  - kubectl apply -f k8s/client-deployment.yaml
+  - kubectl apply -f k8s/client-service.yaml
+  - kubectl apply -f k8s/ingres-service.yaml
+
+deploy:
+  provider: script
+  script: bash ./deploy.sh
+  on:
+    branch: master
